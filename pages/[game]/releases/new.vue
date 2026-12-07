@@ -16,13 +16,37 @@ const name = shallowRef('')
 const notes = shallowRef('')
 const creating = shallowRef(false)
 
-const { items, total, page, pageSize, status } = usePaginatedTable<ReviewSubmissionRow>(
+// Ephemeral picker state, on every visit: only never-released approved
+// submissions show by default, so packaging new maps needs no clicks. The
+// toggle is deliberately not persisted in the URL.
+const unreleasedOnly = ref(true)
+
+const { items, total, page, pageSize, status, refresh } = usePaginatedTable<ReviewSubmissionRow>(
   `approved-submissions-new-${game.value}`,
   ({ page, pageSize }) =>
     $fetch<PaginatedResult<ReviewSubmissionRow>>(apiGamePath(game.value, '/submissions'), {
-      params: { scope: 'all', status: 'approved', page, pageSize },
+      params: {
+        scope: 'all',
+        status: 'approved',
+        unreleased: unreleasedOnly.value ? 'true' : undefined,
+        page,
+        pageSize,
+      },
     }),
 )
+
+// Reset to the first page when the filter changes — exactly one refetch either
+// way: the composable's page watcher refetches when the page actually moves,
+// otherwise refresh explicitly (the review queue's filter pattern). Watching
+// the filter through the composable as well would double-fetch on page > 1.
+watch(unreleasedOnly, () => {
+  if (page.value !== 1) {
+    page.value = 1
+  }
+  else {
+    void refresh()
+  }
+})
 
 const selected = shallowRef<ReviewSubmissionRow[]>([])
 const selectedIds = computed(() => new Set(selected.value.map((row) => row.id)))
@@ -118,7 +142,15 @@ async function createRelease() {
         No maps added yet. Pick from the approved submissions below.
       </p>
 
-      <h2 class="mb-3 text-lg font-semibold">Approved Submissions</h2>
+      <div class="mb-3 flex items-center justify-between gap-4">
+        <h2 class="text-lg font-semibold">
+          Approved Submissions
+        </h2>
+        <UCheckbox
+          v-model="unreleasedOnly"
+          label="Unreleased only"
+        />
+      </div>
       <UTable
         :data="items"
         :columns="columns"

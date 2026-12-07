@@ -21,6 +21,40 @@ describe('resolveFilters', () => {
     })
   })
 
+  it('passes the cross-cutting unreleased filter through the owner branch', () => {
+    expect(
+      resolveFilters({ game: 'cs2', ownerId: 'u-owner', unreleased: true }),
+    ).toEqual({ game: 'cs2', ownerId: 'u-owner', unreleased: true })
+  })
+
+  it('passes the cross-cutting unreleased filter through the unvoted branch', () => {
+    expect(
+      resolveFilters({
+        game: 'cs2',
+        unvoted: { userId: 'u-viewer' },
+        unreleased: true,
+      }),
+    ).toEqual({
+      game: 'cs2',
+      unvotedUserId: 'u-viewer',
+      viewerId: 'u-viewer',
+      unreleased: true,
+    })
+  })
+
+  it('passes the cross-cutting unreleased filter through the bare queue read', () => {
+    expect(resolveFilters({ game: 'cs2', unreleased: true })).toEqual({
+      game: 'cs2',
+      unreleased: true,
+    })
+  })
+
+  it('passes an off unreleased filter through untouched (truthiness, not presence)', () => {
+    expect(
+      resolveFilters({ game: 'cs2', viewerId: 'u-viewer', unreleased: false }),
+    ).toEqual({ game: 'cs2', viewerId: 'u-viewer', unreleased: false })
+  })
+
   it('resolves the unvoted branch to the viewer id (the unvoted user is the viewer)', () => {
     expect(
       resolveFilters({ status: 'pending', game: 'cs2', unvoted: { userId: 'u-viewer' } }),

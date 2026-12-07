@@ -99,10 +99,10 @@ export interface ReviewQueueRead {
   ): Promise<{ items: OwnSubmissionRow[]; total: number }>
 
   /** The review queue: every submission matching the status and (optional)
-   *  Unvoted filters, ordered by `approvedAt` desc when the status filter is
-   *  `approved` and by `createdAt` desc otherwise. `filters` carries the
-   *  viewer's identity (`viewerId`, or the Unvoted filter's user id) so the
-   *  rows can report the viewer's own vote. */
+   *  Unvoted and Unreleased filters, ordered by `approvedAt` desc when the
+   *  status filter is `approved` and by `createdAt` desc otherwise. `filters`
+   *  carries the viewer's identity (`viewerId`, or the Unvoted filter's user
+   *  id) so the rows can report the viewer's own vote. */
   getQueuePage(
     filters: ReviewQueueFilters,
     bounds: PageBounds,

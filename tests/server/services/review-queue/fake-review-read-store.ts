@@ -37,12 +37,21 @@ export interface FakeCourseRow {
   submissionId: string
 }
 
+/** One release–submission join row: the whole “released” signal. The read
+ *  never looks at the releases table, so a row here counts as attached
+ *  whether or not its Release was ever exported. */
+export interface FakeReleaseSubmissionRow {
+  releaseId: string
+  submissionId: string
+}
+
 /** In-memory picture of the tables the reads touch. */
 export interface FakeReadDb {
   submissions: FakeSubmissionRow[]
   submitters: FakeSubmitterRow[]
   votes: FakeVoteRow[]
   courses: FakeCourseRow[]
+  releaseSubmissions: FakeReleaseSubmissionRow[]
 }
 
 export function createFakeReadDb(): FakeReadDb {
@@ -51,6 +60,7 @@ export function createFakeReadDb(): FakeReadDb {
     submitters: [],
     votes: [],
     courses: [],
+    releaseSubmissions: [],
   }
 }
 
@@ -68,6 +78,22 @@ export function seedVote(db: FakeReadDb, row: FakeVoteRow): void {
 
 export function seedCourse(db: FakeReadDb, row: FakeCourseRow): void {
   db.courses.push(row)
+}
+
+export function seedReleaseSubmission(
+  db: FakeReadDb,
+  row: FakeReleaseSubmissionRow,
+): void {
+  db.releaseSubmissions.push(row)
+}
+
+/** Mirrors the join table’s `on delete cascade`: removing a Release takes
+ *  its attachment rows with it, which makes its submissions unreleased
+ *  again without touching the submissions themselves. */
+export function deleteRelease(db: FakeReadDb, releaseId: string): void {
+  db.releaseSubmissions = db.releaseSubmissions.filter(
+    (row) => row.releaseId !== releaseId,
+  )
 }
 
 function clockValue(row: FakeSubmissionRow, orderBy: PageOrder): number {
@@ -90,9 +116,10 @@ function toPageRow(row: FakeSubmissionRow): SubmissionsPageRow {
 
 /** Binds the `ReviewReadStore` contract to an in-memory table set. Rows are
  *  filtered from the same `ResolvedFilters` the Drizzle adapter consumes
- *  (game match, owner match, unvoted = no vote row from that viewer), sorted
- *  and clipped by the same data-driven bounds, so the rule is enforced
- *  identically against the fake and the real database. */
+ *  (game match, owner match, unvoted = no vote row from that viewer,
+ *  unreleased = no release–submission join row), sorted and clipped by the
+ *  same data-driven bounds, so the rule is enforced identically against the
+ *  fake and the real database. */
 export function createFakeReadStore(db: FakeReadDb): ReviewReadStore {
   const matchingRows = (filters: ResolvedFilters): FakeSubmissionRow[] =>
     db.submissions.filter(
@@ -105,7 +132,9 @@ export function createFakeReadStore(db: FakeReadDb): ReviewReadStore {
             (vote) =>
               vote.submissionId === row.id
               && vote.approverUserId === filters.unvotedUserId,
-          )),
+          ))
+        && (!filters.unreleased
+          || !db.releaseSubmissions.some((join) => join.submissionId === row.id)),
     )
 
   return {

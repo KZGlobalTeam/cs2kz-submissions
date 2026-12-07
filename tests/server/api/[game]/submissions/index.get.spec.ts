@@ -176,6 +176,29 @@ describe('the submissions list endpoint adapter', () => {
       expect('unvoted' in withoutFlag).toBe(false)
       expect(withoutFlag).toMatchObject({ game: 'cs2', viewerId: APPROVER.id })
     })
+
+    it('parses unreleased only when it is exactly === true, composing it into the queue read then', async () => {
+      const { handler, read, requireApprover } = createHandler()
+      requireApprover.mockResolvedValue(APPROVER)
+
+      await handler(createTestEvent('/api/cs2/submissions?scope=all&status=approved&unreleased=true'))
+      const [withFlag] = read.getQueuePage.mock.calls[0]!
+      expect(withFlag).toEqual({
+        status: 'approved',
+        game: 'cs2',
+        viewerId: APPROVER.id,
+        unreleased: true,
+      })
+
+      // false, 1, and absent are all the coarse flag being off — the key stays
+      // out, so the read sees no filter at all (truthiness, never presence).
+      await handler(createTestEvent('/api/cs2/submissions?scope=all&unreleased=false'))
+      await handler(createTestEvent('/api/cs2/submissions?scope=all&unreleased=1'))
+      await handler(createTestEvent('/api/cs2/submissions?scope=all'))
+      for (const call of read.getQueuePage.mock.calls.slice(1)) {
+        expect('unreleased' in call[0]).toBe(false)
+      }
+    })
   })
 
   describe('scope routing and gating', () => {
@@ -199,10 +222,10 @@ describe('the submissions list endpoint adapter', () => {
       const { handler, read, requireAuth, requireApprover } = createHandler()
       requireAuth.mockResolvedValue(OWNER)
 
-      // Even with unvoted=true the mine scope never reads the flag — the mine
-      // filters branch has no Unvoted key at all, and getMinePage is called
-      // with the plain owner filters.
-      await handler(createTestEvent('/api/cs2/submissions?scope=mine&unvoted=true'))
+      // Even with unvoted=true and unreleased=true the mine scope never reads
+      // the flags — the mine filters branch has no queue keys, and
+      // getMinePage is called with the plain owner filters.
+      await handler(createTestEvent('/api/cs2/submissions?scope=mine&unvoted=true&unreleased=true'))
 
       expect(requireAuth).toHaveBeenCalledTimes(1)
       expect(requireApprover).not.toHaveBeenCalled()

@@ -1,6 +1,6 @@
 import { and, count, desc, eq, inArray, notExists, sql, type SQL } from 'drizzle-orm'
 
-import { submissionCourses, submissionVotes, submissions, users } from '~/db/schema'
+import { releaseSubmissions, submissionCourses, submissionVotes, submissions, users } from '~/db/schema'
 import { db } from '~/server/utils/db'
 
 import type { ResolvedFilters, ReviewReadStore } from './types'
@@ -24,6 +24,21 @@ export function createDrizzleReviewReadStore(database = db()): ReviewReadStore {
         )),
     )
 
+  /** Predicate for submissions that have never been attached to a Release —
+   *  the picker's "Unreleased only" filter. Correlated NOT EXISTS over the
+   *  release–submission join table so it composes with the status filter and
+   *  the count query. No join to the releases table: attach already enforces
+   *  same-game (ADR-0016) and the read is game-scoped, so an attachment can
+   *  only ever name a Release of this Game; the join row alone is the
+   *  "released" signal (exported or not). */
+  const hasNoRelease = (): SQL =>
+    notExists(
+      database
+        .select({ id: releaseSubmissions.id })
+        .from(releaseSubmissions)
+        .where(eq(releaseSubmissions.submissionId, submissions.id)),
+    )
+
   /** Maps the resolved filters to `and(...)` conditions for list and count,
    *  so the two can never disagree about which rows match. The game is
    *  always present (the endpoint's validated route segment), so a read is
@@ -38,6 +53,9 @@ export function createDrizzleReviewReadStore(database = db()): ReviewReadStore {
     }
     if (filters.unvotedUserId) {
       parts.push(hasNoVoteFrom(filters.unvotedUserId))
+    }
+    if (filters.unreleased) {
+      parts.push(hasNoRelease())
     }
     return parts.length > 0 ? and(...parts) : undefined
   }

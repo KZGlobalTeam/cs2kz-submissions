@@ -146,6 +146,10 @@ _Avoid_: Authorization screenshot, port authorization image, Proof of Authorizat
 A named collection of approved maps that ship together. A release has a unique name, notes, a creator, and an export timestamp, and belongs to a single Game: it contains only approved submissions of that game, and its JSON export shape is per game.
 _Avoid_: Pack, bundle, drop
 
+**Released submission**:
+An approved Submission attached to at least one Release of its Game, exported or not. Computed from live attachments, never stored: deleting a Release makes its submissions unreleased again. The release picker hides these by default behind the "Unreleased only" toggle.
+_Avoid_: Released map, old submission, shipped submission
+
 **Image pack**:
 The downloadable ZIP of a release's course images: one folder per map, files named by course order (`1.jpg`, `2.jpg`, …). The UI button is labelled "Download Images".
 _Avoid_: Download Images

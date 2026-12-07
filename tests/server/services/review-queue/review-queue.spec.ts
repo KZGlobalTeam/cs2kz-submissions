@@ -5,11 +5,13 @@ import {
   createFakeReadDb,
   createFakeReadStore,
   seedCourse,
+  seedReleaseSubmission,
   seedSubmission,
   seedSubmitter,
   seedVote,
   type FakeCourseRow,
   type FakeReadDb,
+  type FakeReleaseSubmissionRow,
   type FakeSubmissionRow,
   type FakeSubmitterRow,
   type FakeVoteRow,
@@ -48,6 +50,13 @@ function vote(submissionId: string, approverUserId: string, decision: 'yes' | 'n
 
 function course(submissionId: string, id: string): FakeCourseRow {
   return { id, submissionId }
+}
+
+function releaseSubmission(
+  releaseId: string,
+  submissionId: string,
+): FakeReleaseSubmissionRow {
+  return { releaseId, submissionId }
 }
 
 function seededDb(): FakeReadDb {
@@ -270,6 +279,25 @@ describe('review-queue read module', () => {
       // order because they share one createdAt.
       expect(items.map((row) => row.id)).toEqual(['s3', 's4'])
       expect(total).toBe(2)
+    })
+
+    it('applies the unreleased exclusion, list and total agreeing', async () => {
+      const db = seededDb()
+      seedSubmission(db, submission('s5', { status: 'approved' }))
+      seedSubmitter(db, submitter('s5', 'Submitter Five', '76561198000000005'))
+      seedReleaseSubmission(db, releaseSubmission('r1', 's1'))
+      seedReleaseSubmission(db, releaseSubmission('r1', 's4'))
+      const module = createReviewQueueRead(createFakeReadStore(db))
+
+      const { items, total } = await module.getQueuePage(
+        { status: 'approved', game: 'cs2', unreleased: true },
+        { limit: 10, offset: 0 },
+      )
+
+      // s4 is approved but already attached to a release; s5 is the only
+      // approved submission that has never shipped.
+      expect(items.map((row) => row.id)).toEqual(['s5'])
+      expect(total).toBe(1)
     })
 
     it('reports the viewer’s own vote when the queue read carries the viewer id', async () => {

@@ -38,10 +38,12 @@ export interface SubmissionsIndexDeps {
  *  validated up front (400 on an unknown/malformed game, before auth or
  *  reads), `status`/`scope` are zod-validated (400 on invalid, `undefined`
  *  when absent — a typoed filter can never silently degrade to "show
- *  everything" as it did before), `unvoted` stays the coarse `=== 'true'`
- *  flag, `parsePagination` is untouched, and each scope delegates to exactly
- *  one method of the read module with the composed filters (always carrying
- *  the game) and bounds. No SQL or aggregation lives here. */
+ *  everything" as it did before), `unvoted` and `unreleased` stay coarse
+ *  `=== 'true'` flags, `parsePagination` is untouched, and each scope
+ *  delegates to exactly one method of the read module with the composed
+ *  filters (always carrying the game) and bounds. The picker-only
+ *  `unreleased` flag applies to the queue read alone — the mine scope ignores
+ *  it exactly as it ignores `unvoted`. No SQL or aggregation lives here. */
 export function createSubmissionsIndexHandler(deps: SubmissionsIndexDeps) {
   return defineEventHandler(async (event) => {
     const game = requireRouteGame(event)
@@ -68,6 +70,7 @@ export function createSubmissionsIndexHandler(deps: SubmissionsIndexDeps) {
     const scope = scopeParsed?.data ?? 'mine'
 
     const unvoted = query.unvoted === 'true'
+    const unreleased = query.unreleased === 'true'
 
     const { page, pageSize, limit, offset } = parsePagination(event)
     const bounds: PageBounds = { limit, offset }
@@ -80,13 +83,16 @@ export function createSubmissionsIndexHandler(deps: SubmissionsIndexDeps) {
       // reports on every queue read exactly as today) and, when the Unvoted
       // filter is on, the conditional spread adds the unvoted user — never
       // `unvoted: undefined`, the key's presence is what activates the
-      // Unvoted branch of the filters value.
+      // Unvoted branch of the filters value. The cross-cutting `unreleased`
+      // flag is spread in the same way so an off flag leaves no key at all
+      // (consumers test truthiness, never presence).
       const { items, total } = await deps.read.getQueuePage(
         {
           status,
           game,
           viewerId: user.id,
           ...(unvoted ? { unvoted: { userId: user.id } } : {}),
+          ...(unreleased ? { unreleased: true } : {}),
         },
         bounds,
       )

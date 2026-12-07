@@ -4,12 +4,15 @@ import { resolveFilters } from '~/server/services/review-queue/types'
 import {
   createFakeReadDb,
   createFakeReadStore,
+  deleteRelease,
   seedCourse,
+  seedReleaseSubmission,
   seedSubmitter,
   seedSubmission,
   seedVote,
   type FakeCourseRow,
   type FakeReadDb,
+  type FakeReleaseSubmissionRow,
   type FakeSubmissionRow,
   type FakeSubmitterRow,
   type FakeVoteRow,
@@ -48,6 +51,13 @@ function vote(submissionId: string, approverUserId: string, decision: 'yes' | 'n
 
 function course(submissionId: string, id: string): FakeCourseRow {
   return { id, submissionId }
+}
+
+function releaseSubmission(
+  releaseId: string,
+  submissionId: string,
+): FakeReleaseSubmissionRow {
+  return { releaseId, submissionId }
 }
 
 function seededDb(): FakeReadDb {
@@ -122,6 +132,62 @@ describe('fake review read store', () => {
 
     expect(rows.map((row) => row.id)).toEqual(['s2', 's3'])
     expect(total).toBe(rows.length)
+  })
+
+  it('excludes released submissions under the unreleased filter, list and count agreeing', async () => {
+    const db = seededDb()
+    seedSubmission(db, submission('s5', { status: 'approved' }))
+    // Attachment alone makes s4 released — the release need not be exported
+    // (the read never looks at the releases table, so export state cannot
+    // reach it).
+    seedReleaseSubmission(db, releaseSubmission('r1', 's4'))
+    const store = createFakeReadStore(db)
+    const filters = resolveFilters({ status: 'approved', game: 'cs2', unreleased: true })
+
+    const rows = await store.listSubmissionsPage(filters, { limit: 10, offset: 0, orderBy: 'approvedAt' })
+    const total = await store.countSubmissions(filters)
+
+    // s4 is out (attached); s5 is in (never attached). Pending s1-s3 never
+    // match the approved status.
+    expect(rows.map((row) => row.id)).toEqual(['s5'])
+    expect(total).toBe(1)
+  })
+
+  it('includes attached submissions when the unreleased filter is off or absent', async () => {
+    const db = seededDb()
+    seedSubmission(db, submission('s5', { status: 'approved' }))
+    seedReleaseSubmission(db, releaseSubmission('r1', 's4'))
+    const store = createFakeReadStore(db)
+    const bounds = { limit: 10, offset: 0, orderBy: 'createdAt' as const }
+
+    const off = await store.listSubmissionsPage(
+      resolveFilters({ status: 'approved', game: 'cs2', unreleased: false }),
+      bounds,
+    )
+    const absent = await store.listSubmissionsPage(
+      resolveFilters({ status: 'approved', game: 'cs2' }),
+      bounds,
+    )
+
+    expect(off.map((row) => row.id)).toEqual(['s4', 's5'])
+    expect(absent.map((row) => row.id)).toEqual(['s4', 's5'])
+  })
+
+  it('makes a release’s submissions pickable again once its join rows cascade away', async () => {
+    const db = seededDb()
+    seedReleaseSubmission(db, releaseSubmission('r1', 's4'))
+    const store = createFakeReadStore(db)
+    const filters = resolveFilters({ status: 'approved', game: 'cs2', unreleased: true })
+    const bounds = { limit: 10, offset: 0, orderBy: 'approvedAt' as const }
+
+    expect(await store.listSubmissionsPage(filters, bounds)).toEqual([])
+
+    // Deleting the Release cascades its join rows away in the real database;
+    // the fake mirrors that cascade directly.
+    deleteRelease(db, 'r1')
+
+    expect((await store.listSubmissionsPage(filters, bounds)).map((row) => row.id)).toEqual(['s4'])
+    expect(await store.countSubmissions(filters)).toBe(1)
   })
 
   it('sorts before clipping, so bounds windows land on the ordered list', async () => {
